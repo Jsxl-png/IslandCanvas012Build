@@ -1,4 +1,4 @@
-name: Build IslandCanvas 0.1.12
+name: Build IslandCanvas 0.1.13
 on:
   push:
     branches: ['**']
@@ -14,7 +14,7 @@ jobs:
       - name: Unzip source and run tests
         run: |
           set -eu
-          unzip -q IslandCanvas-0.1.12-source.zip
+          unzip -q IslandCanvas-0.1.13-source.zip
           cd IslandCanvas
           for test in scripts/test-*.py; do
             python3 "$test"
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unzip -q IslandCanvas-0.1.12-source.zip -d "$RUNNER_TEMP/unpacked"
+          unzip -q IslandCanvas-0.1.13-source.zip -d "$RUNNER_TEMP/unpacked"
           build_one() (
             export PACKAGE_SCHEME="$1"
             export THEOS="$RUNNER_TEMP/theos-$PACKAGE_SCHEME"
@@ -81,7 +81,7 @@ jobs:
             dpkg-deb --info "${packages[0]}"
             dpkg-deb --contents "${packages[0]}"
             mkdir -p "$dest"
-            cp "${packages[0]}" "$dest/IslandCanvas-0.1.12-$PACKAGE_SCHEME.deb"
+            cp "${packages[0]}" "$dest/IslandCanvas-0.1.13-$PACKAGE_SCHEME.deb"
           )
           build_one rootless
           build_one roothide
@@ -91,19 +91,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.12 \
-            artifacts/rootless/IslandCanvas-0.1.12-rootless.deb \
-            artifacts/roothide/IslandCanvas-0.1.12-roothide.deb \
-            IslandCanvas-0.1.12-source.zip \
-            --title "IslandCanvas 0.1.12" \
-            --notes "Expanded right waveform: sublayer geometry inside the getter-proven waveform view no longer blocks replacement (zero-size intermediate container). Rootless and RootHide packages, check-package verified in CI."
+          gh release create v0.1.13 \
+            artifacts/rootless/IslandCanvas-0.1.13-rootless.deb \
+            artifacts/roothide/IslandCanvas-0.1.13-roothide.deb \
+            IslandCanvas-0.1.13-source.zip \
+            --title "IslandCanvas 0.1.13" \
+            --notes "Settings entry permission fix: staging modes normalized to 0755 dirs and 0644 data files so Preferences can read the entry; expanded right waveform fix from 0.1.12 included. Rootless and RootHide packages, check-package verified in CI."
       - uses: actions/upload-artifact@v4
         with:
-          name: IslandCanvas-0.1.12-rootless
+          name: IslandCanvas-0.1.13-rootless
           path: artifacts/rootless/*.deb
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: IslandCanvas-0.1.12-roothide
+          name: IslandCanvas-0.1.13-roothide
           path: artifacts/roothide/*.deb
           if-no-files-found: error
