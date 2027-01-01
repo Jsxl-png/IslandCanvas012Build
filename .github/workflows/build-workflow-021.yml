@@ -1,0 +1,109 @@
+name: Build IslandCanvas 0.1.21
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  source-contracts:
+    name: Source regression checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source and run tests
+        run: |
+          set -eu
+          unzip -q IslandCanvas-0.1.21-source.zip
+          cd IslandCanvas
+          for test in scripts/test-*.py; do
+            python3 "$test"
+            python3 -O "$test"
+          done
+  build:
+    needs: source-contracts
+    name: Build Rootless and RootHide packages
+    runs-on: macos-15
+    env:
+      NONINTERACTIVE: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools and verify the pinned Theos SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install ldid xz dpkg </dev/null
+          command -v ldid
+          command -v dpkg-deb
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 4 --retry-all-errors --connect-timeout 20 --max-time 180 \
+            -o iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+          python3 - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          sdk = Path('iPhoneOS16.5.sdk.tar.xz')
+          digest = sha256(sdk.read_bytes()).hexdigest()
+          if digest != '5e0fd3f01266cce4ce012d4a99b38eb56578fca40d09edc81cd83dee958202fb':
+              raise SystemExit('Unexpected Theos SDK SHA-256: ' + digest)
+          print('Verified', sdk, digest)
+          PY
+      - name: Build and verify both packages in isolated directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q IslandCanvas-0.1.21-source.zip -d "$RUNNER_TEMP/unpacked"
+          build_one() (
+            export PACKAGE_SCHEME="$1"
+            export THEOS="$RUNNER_TEMP/theos-$PACKAGE_SCHEME"
+            src="$RUNNER_TEMP/source-$PACKAGE_SCHEME"
+            dest="$GITHUB_WORKSPACE/artifacts/$PACKAGE_SCHEME"
+            case "$PACKAGE_SCHEME" in
+              rootless) theos_repository="https://github.com/theos/theos.git" ;;
+              roothide) theos_repository="https://github.com/roothide/theos.git" ;;
+              *) exit 2 ;;
+            esac
+            git clone --recursive --depth 1 "$theos_repository" "$THEOS"
+            git -C "$THEOS" rev-parse HEAD
+            test -f "$THEOS/makefiles/common.mk"
+            mkdir -p "$THEOS/sdks"
+            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+            test -f "$THEOS/sdks/iPhoneOS16.5.sdk/SDKSettings.plist"
+            cp -R "$RUNNER_TEMP/unpacked/IslandCanvas" "$src"
+            cd "$src"
+            sh ./build-packages.sh "$PACKAGE_SCHEME"
+            packages=()
+            while IFS= read -r file; do packages+=("$file"); done < <(find packages -mindepth 1 -maxdepth 1 -type f -name '*.deb' -print)
+            test "${#packages[@]}" -eq 1
+            python3 scripts/check-package.py "$PACKAGE_SCHEME" "${packages[0]}"
+            dpkg-deb --info "${packages[0]}"
+            dpkg-deb --contents "${packages[0]}"
+            mkdir -p "$dest"
+            cp "${packages[0]}" "$dest/IslandCanvas-0.1.21-$PACKAGE_SCHEME.deb"
+          )
+          build_one rootless
+          build_one roothide
+      - name: Publish release with both packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.1.21 \
+            artifacts/rootless/IslandCanvas-0.1.21-rootless.deb \
+            artifacts/roothide/IslandCanvas-0.1.21-roothide.deb \
+            IslandCanvas-0.1.21-source.zip \
+            --title "IslandCanvas 0.1.21" \
+            --notes "Removed expanded-right waveform independent mode and settings, removed recording-right independent settings, unified recording shortcut and left and right material library, fixed giant video background switches, black pill border hiding in normal use, and video background coverage and flicker. Rootless and RootHide packages, check-package verified in CI."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandCanvas-0.1.21-rootless
+          path: artifacts/rootless/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandCanvas-0.1.21-roothide
+          path: artifacts/roothide/*.deb
+          if-no-files-found: error
